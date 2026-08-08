@@ -10,7 +10,19 @@ from zer0share.storage import (
     write_trade_cal,
     write_universe,
 )
-from zer0share.universe import build_universe_detail, build_universes, build_universes_range
+from zer0share.universe import (
+    _read_optional_daily_table,
+    build_universe_detail,
+    build_universes,
+    build_universes_range,
+)
+
+
+def test_missing_stock_st_returns_empty_frame_with_listed_only_status(tmp_path):
+    frame, status = _read_optional_daily_table(tmp_path, "stock_st", date(2024, 1, 2))
+
+    assert frame.empty
+    assert status == "listed_only"
 
 
 def _basic(codes: list[str], trade_date: date) -> pd.DataFrame:

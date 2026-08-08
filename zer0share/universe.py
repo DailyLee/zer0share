@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 from pathlib import Path
 
 import duckdb
@@ -89,6 +90,15 @@ def build_universes(data_dir: str | Path, trade_date: dt.date) -> dict[str, int]
         "univ_research_base": detail.loc[detail["in_research_base"], ["trade_date", "ts_code"]],
         "univ_trade_base": detail.loc[detail["in_trade_base"], ["trade_date", "ts_code"]],
     }
+    if str(detail["st_filter_status"].iloc[0]) == "listed_only":
+        counts = {}
+        for name, df in outputs.items():
+            result = df.assign(universe=name).loc[:, ["trade_date", "universe", "ts_code"]]
+            write_universe(data_path, name, trade_date, result)
+            counts[name] = len(result)
+        _write_build_metadata(data_path, trade_date, "listed_only")
+        logger.warning("build_universe listed_only: derived/index universes are not written")
+        return counts
     trade_base = detail.loc[detail["in_trade_base"]]
     smallcap_mask = detail.index.isin(_bottom_market_cap(trade_base, 0.20).index)
     outputs["univ_trade_smallcap"] = detail.loc[
@@ -105,6 +115,7 @@ def build_universes(data_dir: str | Path, trade_date: dt.date) -> dict[str, int]
         result = df.assign(universe=name).loc[:, ["trade_date", "universe", "ts_code"]]
         write_universe(data_path, name, trade_date, result)
         counts[name] = len(result)
+    _write_build_metadata(data_path, trade_date, str(detail["st_filter_status"].iloc[0]))
     logger.info(
         "build_universe 单日完成: "
         f"{trade_date}, " + ", ".join(f"{name}={count}" for name, count in counts.items())
@@ -136,7 +147,7 @@ def _universe_partitions_exist(data_dir: Path, trade_date: dt.date) -> bool:
 
 
 def _latest_complete_source_date(data_dir: Path) -> dt.date:
-    required_tables = ("daily_kline", "daily_basic", "stock_st", "suspend_d", "stk_limit")
+    required_tables = ("daily_kline", "daily_basic", "suspend_d", "stk_limit")
     available_dates = [_partition_dates(data_dir / "stock" / table_name) for table_name in required_tables]
     if any(not dates for dates in available_dates):
         missing = [
@@ -152,7 +163,7 @@ def _latest_complete_source_date(data_dir: Path) -> dt.date:
     if not common_dates:
         raise FileNotFoundError(
             "no common date found across required daily tables; "
-            "sync daily_kline, daily_basic, stock_st, suspend_d, and stk_limit first"
+            "sync daily_kline, daily_basic, suspend_d, and stk_limit first"
         )
     return max(common_dates)
 
@@ -215,9 +226,12 @@ def _log_range_progress(
 def build_universe_detail(data_dir: str | Path, trade_date: dt.date) -> pd.DataFrame:
     data_path = Path(data_dir)
     basic = _read_basic(data_path)
+    stock_st_path = data_path / "stock" / "stock_st" / f"date={trade_date.strftime('%Y%m%d')}" / "data.parquet"
+    if not stock_st_path.exists():
+        return _listed_only_detail(basic, trade_date)
     daily_today = _read_daily_table(data_path, "daily_kline", trade_date)
     daily_basic = _read_daily_table(data_path, "daily_basic", trade_date)
-    stock_st = _read_daily_table(data_path, "stock_st", trade_date)
+    stock_st, st_filter_status = _read_optional_daily_table(data_path, "stock_st", trade_date)
     suspend_d = _read_daily_table(data_path, "suspend_d", trade_date)
     stk_limit = _read_daily_table(data_path, "stk_limit", trade_date)
     avg_amount = _rolling_avg_amount_20d(data_path, trade_date)
@@ -236,6 +250,7 @@ def build_universe_detail(data_dir: str | Path, trade_date: dt.date) -> pd.DataF
     df["is_not_delisted"] = delist_date.isna() | (delist_date > trade_ts)
     df["is_old_enough"] = list_date <= trade_ts - pd.Timedelta(days=183)
     df["is_st"] = df["ts_code"].isin(set(stock_st["ts_code"]))
+    df["st_filter_status"] = st_filter_status
     df["is_suspended"] = df["ts_code"].isin(set(suspend_d["ts_code"]))
     df["has_amount_liquidity"] = df["avg_amount_20d"] >= 10000
     df["passes_research_mv"] = _not_bottom_market_cap(df, 0.02)
@@ -277,6 +292,37 @@ def _read_daily_table(data_dir: Path, table_name: str, trade_date: dt.date) -> p
             f"run `python main.py sync --table {table_name} --start-date {trade_date} --end-date {trade_date}` first"
         )
     return pd.read_parquet(path)
+
+
+def _listed_only_detail(basic: pd.DataFrame, trade_date: dt.date) -> pd.DataFrame:
+    df = basic.copy()
+    trade_ts = pd.Timestamp(trade_date)
+    list_date = pd.to_datetime(df["list_date"], errors="coerce")
+    delist_date = pd.to_datetime(df["delist_date"], errors="coerce")
+    eligible = _is_a_share_common(df) & (list_date <= trade_ts) & (delist_date.isna() | (delist_date > trade_ts))
+    df["trade_date"] = trade_date
+    df["st_filter_status"] = "listed_only"
+    df["in_research_base"] = eligible
+    df["in_trade_base"] = eligible
+    return df
+
+
+def _read_optional_daily_table(
+    data_dir: Path, table_name: str, trade_date: dt.date
+) -> tuple[pd.DataFrame, str]:
+    path = data_dir / "stock" / table_name / f"date={trade_date.strftime('%Y%m%d')}" / "data.parquet"
+    if path.exists():
+        return pd.read_parquet(path), "full"
+    if table_name != "stock_st":
+        return _read_daily_table(data_dir, table_name, trade_date), "full"
+    logger.warning("stock_st unavailable for {}; building listed_only PIT universe", trade_date)
+    return pd.DataFrame(columns=["ts_code"]), "listed_only"
+
+
+def _write_build_metadata(data_dir: Path, trade_date: dt.date, st_filter_status: str) -> None:
+    path = data_dir / "stock" / "universe" / "build_meta" / f"date={trade_date.strftime('%Y%m%d')}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"trade_date": trade_date.isoformat(), "st_filter_status": st_filter_status}), encoding="utf-8")
 
 
 def _rolling_avg_amount_20d(data_dir: Path, trade_date: dt.date) -> pd.DataFrame:

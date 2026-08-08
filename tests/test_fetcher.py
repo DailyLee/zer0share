@@ -3,9 +3,9 @@ import pytest
 import requests
 import time
 from datetime import date
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
-from zer0share.fetcher import TushareFetcher
+from zer0share.fetcher import TushareFetcher, TushareProClient
 
 
 BASIC_COLS = [
@@ -152,7 +152,7 @@ def _index_daily_row(ts_code: str = "000300.SH", trade_date: str = "20240102") -
 
 @pytest.fixture
 def mock_pro():
-    with patch("tushare.pro_api") as mock:
+    with patch("zer0share.fetcher.TushareProClient") as mock:
         yield mock.return_value
 
 
@@ -1646,3 +1646,63 @@ def test_fetch_opt_daily_calls_api_with_date(mock_pro):
             exchange=exchange,
             fields=",".join(OPT_DAILY_COLS),
         )
+
+
+# --- TushareProClient: raise on abnormal requests ---
+
+
+def _tushare_ok_response() -> MagicMock:
+    res = MagicMock()
+    res.raise_for_status.return_value = None
+    res.json.return_value = {
+        "code": 0,
+        "msg": "",
+        "data": {
+            "fields": ["exchange", "cal_date"],
+            "items": [["SSE", "20240102"]],
+        },
+    }
+    return res
+
+
+def test_client_returns_dataframe_on_success():
+    res = _tushare_ok_response()
+    with patch("zer0share.fetcher.requests.post", return_value=res) as post:
+        client = TushareProClient("fake_token")
+        df = client.trade_cal(exchange="SSE")
+
+    assert list(df.columns) == ["exchange", "cal_date"]
+    assert df.iloc[0]["cal_date"] == "20240102"
+    sent = post.call_args.kwargs["json"]
+    assert sent["api_name"] == "trade_cal"
+    assert sent["token"] == "fake_token"
+    assert sent["params"] == {"exchange": "SSE"}
+
+
+def test_client_raises_on_http_error():
+    res = MagicMock()
+    res.raise_for_status.side_effect = requests.exceptions.HTTPError("502 Bad Gateway")
+    with patch("zer0share.fetcher.requests.post", return_value=res):
+        client = TushareProClient("fake_token")
+        with pytest.raises(requests.exceptions.HTTPError):
+            client.trade_cal(exchange="SSE")
+
+
+def test_client_raises_on_nonzero_code():
+    res = MagicMock()
+    res.raise_for_status.return_value = None
+    res.json.return_value = {"code": 40203, "msg": "抱歉，您每分钟最多访问该接口"}
+    with patch("zer0share.fetcher.requests.post", return_value=res):
+        client = TushareProClient("fake_token")
+        with pytest.raises(RuntimeError, match="每分钟最多访问"):
+            client.trade_cal(exchange="SSE")
+
+
+def test_client_raises_on_connection_error():
+    with patch(
+        "zer0share.fetcher.requests.post",
+        side_effect=requests.exceptions.ConnectionError("connection failed"),
+    ):
+        client = TushareProClient("fake_token")
+        with pytest.raises(requests.exceptions.ConnectionError):
+            client.trade_cal(exchange="SSE")

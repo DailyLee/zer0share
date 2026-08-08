@@ -1,7 +1,7 @@
-import tushare as ts
 import pandas as pd
 import requests
 import time
+from functools import partial
 from loguru import logger
 
 import zer0share.dateutil as dateutil
@@ -87,11 +87,48 @@ FUT_INDEX_CODES = ["NHCI.NH", "NHAI.NH", "NHMI.NH"]
 OPTIONS_EXCHANGES = ["SSE", "SZSE", "CFFEX", "DCE", "SHFE", "CZCE"]
 
 
+class TushareProClient:
+    """Tushare Pro HTTP 客户端。
+
+    与 tushare 官方 `DataApi` 行为一致，但在请求异常时**主动抛出错误**，
+    而不是像官方客户端那样在 HTTP 网关错误（如 502）时静默返回空 DataFrame，
+    导致同步任务把失败误判为"无数据"并报告成功。
+    """
+
+    HTTP_URL = "http://api.waditu.com/dataapi"
+
+    def __init__(self, token: str, timeout: int = 30):
+        self._token = token
+        self._timeout = timeout
+
+    def query(self, api_name: str, fields: str = "", **kwargs) -> pd.DataFrame:
+        req_params = {
+            "api_name": api_name,
+            "token": self._token,
+            "params": kwargs,
+            "fields": fields,
+        }
+        res = requests.post(
+            f"{self.HTTP_URL}/{api_name}", json=req_params, timeout=self._timeout
+        )
+        res.raise_for_status()
+        result = res.json()
+        if result.get("code") != 0:
+            raise RuntimeError(
+                f"Tushare 接口返回错误 [{api_name}] code={result.get('code')}: {result.get('msg')}"
+            )
+        data = result["data"]
+        return pd.DataFrame(data["items"], columns=data["fields"])
+
+    def __getattr__(self, name: str):
+        return partial(self.query, name)
+
+
 class TushareFetcher:
     SW_VERSIONS = ("SW2014", "SW2021")
 
     def __init__(self, token: str):
-        self._pro = ts.pro_api(token)
+        self._pro = TushareProClient(token)
 
     def fetch_basic(self) -> pd.DataFrame:
         logger.info("拉取 stock_basic")
