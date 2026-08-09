@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 from zer0share.storage import (
     DailyPartitionStore,
@@ -23,6 +24,30 @@ def test_missing_stock_st_returns_empty_frame_with_listed_only_status(tmp_path):
 
     assert frame.empty
     assert status == "listed_only"
+
+
+def test_build_universe_detail_can_reject_missing_stock_st_in_strict_mode(tmp_path):
+    trade_date = date(2024, 1, 2)
+    SnapshotStore(tmp_path / "stock" / "basic" / "data.parquet").write(
+        _basic(["000001.SZ"], trade_date)
+    )
+
+    with pytest.raises(FileNotFoundError, match="strict PIT universe refuses listed_only"):
+        build_universe_detail(tmp_path, trade_date, allow_degraded_universe=False)
+
+
+def test_build_universe_detail_uses_degraded_fallback_by_default(tmp_path):
+    trade_date = date(2024, 1, 2)
+    SnapshotStore(tmp_path / "stock" / "basic" / "data.parquet").write(
+        _basic(["000001.SZ"], trade_date)
+    )
+
+    detail = build_universe_detail(tmp_path, trade_date)
+
+    assert detail["st_filter_status"].unique().tolist() == ["listed_only"]
+    assert detail.loc[0, "in_research_base"]
+    assert detail.loc[0, "in_trade_base"]
+    assert "is_st" not in detail.columns
 
 
 def _basic(codes: list[str], trade_date: date) -> pd.DataFrame:

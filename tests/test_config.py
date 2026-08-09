@@ -57,6 +57,20 @@ def test_load_config_notifier_enabled_true(tmp_path):
     assert cfg.notifier_enabled is True
 
 
+def test_load_config_defaults_missing_notifier_to_disabled(tmp_path):
+    cfg_file = tmp_path / "settings.toml"
+    cfg_file.write_text(
+        VALID_TOML.split("[notifier]", 1)[0],
+        encoding="utf-8",
+    )
+
+    cfg = load_config(cfg_file)
+
+    assert cfg.notifier_enabled is False
+    assert cfg.wecom_webhook_url == ""
+    assert cfg.notifier.enabled is False
+
+
 def test_load_config_accepts_nested_wecom_notifier(tmp_path):
     cfg_file = tmp_path / "settings.toml"
     cfg_file.write_text(

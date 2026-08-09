@@ -99,6 +99,7 @@ def test_build_universe_accepts_date_range(tmp_path):
         "data",
         start_date=date(2024, 1, 1),
         end_date=date(2024, 1, 31),
+        allow_degraded_universe=True,
     )
     assert "built: 20, skipped: 2" in result.output
 
@@ -119,6 +120,49 @@ def test_build_universe_rejects_date_with_range():
 
     assert result.exit_code != 0
     assert "--date cannot be used with --start-date or --end-date" in result.output
+
+
+def test_build_universe_accepts_default_degraded_mode(tmp_path):
+    runner = CliRunner()
+    cfg = MagicMock()
+    cfg.data_dir = "data"
+    cfg.log_path = tmp_path / "pipeline.log"
+
+    with (
+        patch("zer0share.cli.load_config", return_value=cfg),
+        patch("zer0share.cli.build_universes") as mock_build,
+    ):
+        mock_build.return_value = {"univ_research_base": 1}
+        result = runner.invoke(
+            cli,
+            ["build-universe", "--date", "20240102"],
+        )
+
+    assert result.exit_code == 0
+    mock_build.assert_called_once_with(
+        "data", date(2024, 1, 2), allow_degraded_universe=True
+    )
+
+
+def test_build_universe_strict_pit_disables_degraded_mode(tmp_path):
+    runner = CliRunner()
+    cfg = MagicMock()
+    cfg.data_dir = "data"
+    cfg.log_path = tmp_path / "pipeline.log"
+
+    with (
+        patch("zer0share.cli.load_config", return_value=cfg),
+        patch("zer0share.cli.build_universes") as mock_build,
+    ):
+        mock_build.return_value = {"univ_research_base": 1}
+        result = runner.invoke(
+            cli, ["build-universe", "--date", "20240102", "--strict-pit"]
+        )
+
+    assert result.exit_code == 0
+    mock_build.assert_called_once_with(
+        "data", date(2024, 1, 2), allow_degraded_universe=False
+    )
 
 
 def test_quality_check_full_requires_date_range():

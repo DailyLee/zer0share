@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
-from zer0share.api import LocalPro
+from zer0share.api import LocalPro, pro_api
 from zer0share.storage import (
     DailyPartitionStore,
     SnapshotStore,
@@ -1044,6 +1046,23 @@ def test_pro_bar_returns_hfq_prices(tmp_path):
     ]
 
 
+def test_pro_bar_rejects_future_adjustment_factor_for_missing_day(tmp_path):
+    DailyPartitionStore(tmp_path / "stock" / "daily_kline").write("20240102", pd.DataFrame({
+        "ts_code": ["000001.SZ"], "trade_date": ["20240102"],
+        "open": [10.0], "high": [11.0], "low": [9.0], "close": [10.0],
+        "pre_close": [9.5], "change": [0.5], "pct_chg": [5.26],
+        "vol": [1000.0], "amount": [10000.0],
+    }))
+    DailyPartitionStore(tmp_path / "stock" / "adj_factor").write("20240103", pd.DataFrame({
+        "ts_code": ["000001.SZ"], "trade_date": ["20240103"], "adj_factor": [2.0],
+    }))
+
+    with pytest.raises(ValueError, match="same-date adj_factor"):
+        LocalPro(tmp_path).pro_bar(
+            ts_code="000001.SZ", start_date="20240102", end_date="20240103", adj="hfq"
+        )
+
+
 def test_pro_bar_rounds_adjusted_prices_to_two_decimals(tmp_path):
     DailyPartitionStore(tmp_path / "stock" / "daily_kline").write("20240102", pd.DataFrame(
             {
@@ -2046,3 +2065,15 @@ def test_idx_anns_query_raises_when_no_data(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="idx_anns"):
         api.idx_anns(ann_date="20260416")
+
+
+def test_pro_api_accepts_local_consumer_config_without_notifier(tmp_path):
+    config = tmp_path / "settings.toml"
+    config.write_text(
+        '[zer0share]\ndata_dir = "local-data"\n',
+        encoding="utf-8",
+    )
+
+    api = pro_api(config)
+
+    assert api._ctx.data_dir == Path("local-data")

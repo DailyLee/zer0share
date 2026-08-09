@@ -178,7 +178,9 @@ def load_config(path: Path = Path("config/settings.toml")) -> Config:
         raise ValueError(f"配置文件格式错误: {e}") from e
     try:
         notifier = _parse_notifier(raw)
-        wecom_webhook_url, notifier_enabled = _parse_wecom_notifier(raw["notifier"])
+        wecom_webhook_url, notifier_enabled = _parse_wecom_notifier(
+            raw.get("notifier", {})
+        )
         return Config(
             tushare_token=raw["tushare"]["token"],
             data_dir=Path(raw["paths"]["data_dir"]),

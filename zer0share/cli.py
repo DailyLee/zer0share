@@ -238,10 +238,17 @@ def quality_check(
 @click.option("--date", "trade_date", default=None, callback=_validate_date)
 @click.option("--start-date", default=None, callback=_validate_date)
 @click.option("--end-date", default=None, callback=_validate_date)
+@click.option(
+    "--allow-degraded-universe/--strict-pit",
+    default=True,
+    show_default=True,
+    help="默认允许缺少 stock_st 时降级；--strict-pit 可要求完整历史 ST 数据",
+)
 def build_universe_cmd(
     trade_date: str | None,
     start_date: str | None,
     end_date: str | None,
+    allow_degraded_universe: bool,
 ) -> None:
     """构建股票池。"""
     if trade_date is not None and (start_date is not None or end_date is not None):
@@ -250,7 +257,11 @@ def build_universe_cmd(
     cfg = load_config(Path("config/settings.toml"))
     init_logger(cfg.log_path)
     if trade_date is not None:
-        counts = build_universes(cfg.data_dir, _parse_date(trade_date))
+        counts = build_universes(
+            cfg.data_dir,
+            _parse_date(trade_date),
+            allow_degraded_universe=allow_degraded_universe,
+        )
         for name, count in counts.items():
             click.echo(f"{name}: {count}")
         return
@@ -259,6 +270,7 @@ def build_universe_cmd(
         cfg.data_dir,
         start_date=_parse_date(start_date) if start_date is not None else None,
         end_date=_parse_date(end_date) if end_date is not None else None,
+        allow_degraded_universe=allow_degraded_universe,
     )
     click.echo(
         f"range: {summary['start_date']} ~ {summary['end_date']}, "

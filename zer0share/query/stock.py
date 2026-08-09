@@ -155,28 +155,37 @@ def pro_bar(ctx: QueryContext, ts_code: str, start_date=None, end_date=None,
         factors = adj_factor(ctx, ts_code=ts_code, trade_date=trade_date,
                              start_date=start_date, end_date=end_date)
         if factors.empty:
-            result = daily_df.iloc[0:0].copy()
+            raise ValueError("same-date adj_factor data is required for adjusted bars")
         else:
             result = daily_df.merge(
                 factors[["ts_code", "trade_date", "adj_factor"]],
                 on=["ts_code", "trade_date"], how="left",
             ).sort_values(["ts_code", "trade_date"])
-            result["adj_factor"] = result.groupby("ts_code")["adj_factor"].bfill()
-            result = result.dropna(subset=["adj_factor"])
-            if result.empty:
-                result = daily_df.iloc[0:0].copy()
+            missing = result["adj_factor"].isna()
+            if missing.any():
+                sample = result.loc[missing, ["ts_code", "trade_date"]].iloc[0]
+                raise ValueError(
+                    "missing same-date adj_factor for "
+                    f"{sample['ts_code']} on {sample['trade_date']}"
+                )
+            invalid = result["adj_factor"] <= 0
+            if invalid.any():
+                sample = result.loc[invalid, ["ts_code", "trade_date"]].iloc[0]
+                raise ValueError(
+                    "non-positive same-date adj_factor for "
+                    f"{sample['ts_code']} on {sample['trade_date']}"
+                )
+            price_columns = ["open", "high", "low", "close", "pre_close"]
+            if adj == "qfq":
+                base_factor = result.groupby("ts_code")["adj_factor"].transform("last")
+                multiplier = result["adj_factor"] / base_factor
             else:
-                price_columns = ["open", "high", "low", "close", "pre_close"]
-                if adj == "qfq":
-                    base_factor = result.groupby("ts_code")["adj_factor"].transform("last")
-                    multiplier = result["adj_factor"] / base_factor
-                else:
-                    multiplier = result["adj_factor"]
-                for col in price_columns:
-                    result[col] = (result[col] * multiplier).round(2)
-                result["change"] = (result["close"] - result["pre_close"]).round(2)
-                result["pct_chg"] = (result["change"] / result["pre_close"] * 100).round(2)
-                result = result.drop(columns=["adj_factor"])
+                multiplier = result["adj_factor"]
+            for col in price_columns:
+                result[col] = (result[col] * multiplier).round(2)
+            result["change"] = (result["close"] - result["pre_close"]).round(2)
+            result["pct_chg"] = (result["change"] / result["pre_close"] * 100).round(2)
+            result = result.drop(columns=["adj_factor"])
 
     if offset is not None:
         result = result.iloc[offset:]

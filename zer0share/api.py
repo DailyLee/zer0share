@@ -1,5 +1,6 @@
 import datetime as dt
 from pathlib import Path
+import tomllib
 
 from zer0share.config import load_config
 from zer0share.query import QueryContext
@@ -214,5 +215,11 @@ class LocalPro:
 
 
 def pro_api(config_path="config/settings.toml") -> LocalPro:
-    cfg = load_config(Path(config_path))
+    path = Path(config_path)
+    with path.open("rb") as file:
+        raw = tomllib.load(file)
+    local_consumer = raw.get("zer0share", {})
+    if "data_dir" in local_consumer and "tushare" not in raw:
+        return LocalPro(Path(local_consumer["data_dir"]))
+    cfg = load_config(path)
     return LocalPro(cfg.data_dir)

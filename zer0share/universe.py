@@ -26,9 +26,12 @@ def build_universes_range(
     start_date: dt.date | None = None,
     end_date: dt.date | None = None,
     incremental: bool = True,
+    allow_degraded_universe: bool = True,
 ) -> dict[str, object]:
     data_path = Path(data_dir)
-    end = end_date or _latest_complete_source_date(data_path)
+    end = end_date or _latest_complete_source_date(
+        data_path, require_stock_st=not allow_degraded_universe
+    )
     start = start_date or _default_range_start(data_path, end, incremental)
     if start > end:
         if start_date is not None:
@@ -59,7 +62,11 @@ def build_universes_range(
                     processed, len(trading_days), trade_date, built_days, skipped_days
                 )
             continue
-        day_counts = build_universes(data_path, trade_date)
+        day_counts = build_universes(
+            data_path,
+            trade_date,
+            allow_degraded_universe=allow_degraded_universe,
+        )
         for name, count in day_counts.items():
             counts[name] += count
         built_days += 1
@@ -83,9 +90,18 @@ def build_universes_range(
     }
 
 
-def build_universes(data_dir: str | Path, trade_date: dt.date) -> dict[str, int]:
+def build_universes(
+    data_dir: str | Path,
+    trade_date: dt.date,
+    *,
+    allow_degraded_universe: bool = True,
+) -> dict[str, int]:
     data_path = Path(data_dir)
-    detail = build_universe_detail(data_path, trade_date)
+    detail = build_universe_detail(
+        data_path,
+        trade_date,
+        allow_degraded_universe=allow_degraded_universe,
+    )
     outputs = {
         "univ_research_base": detail.loc[detail["in_research_base"], ["trade_date", "ts_code"]],
         "univ_trade_base": detail.loc[detail["in_trade_base"], ["trade_date", "ts_code"]],
@@ -146,8 +162,12 @@ def _universe_partitions_exist(data_dir: Path, trade_date: dt.date) -> bool:
     )
 
 
-def _latest_complete_source_date(data_dir: Path) -> dt.date:
-    required_tables = ("daily_kline", "daily_basic", "suspend_d", "stk_limit")
+def _latest_complete_source_date(
+    data_dir: Path, *, require_stock_st: bool = True
+) -> dt.date:
+    required_tables = ["daily_kline", "daily_basic", "suspend_d", "stk_limit"]
+    if require_stock_st:
+        required_tables.append("stock_st")
     available_dates = [_partition_dates(data_dir / "stock" / table_name) for table_name in required_tables]
     if any(not dates for dates in available_dates):
         missing = [
@@ -223,12 +243,29 @@ def _log_range_progress(
     )
 
 
-def build_universe_detail(data_dir: str | Path, trade_date: dt.date) -> pd.DataFrame:
+def build_universe_detail(
+    data_dir: str | Path,
+    trade_date: dt.date,
+    *,
+    allow_degraded_universe: bool = True,
+) -> pd.DataFrame:
     data_path = Path(data_dir)
     basic = _read_basic(data_path)
     stock_st_path = data_path / "stock" / "stock_st" / f"date={trade_date.strftime('%Y%m%d')}" / "data.parquet"
     if not stock_st_path.exists():
-        return _listed_only_detail(basic, trade_date)
+        if allow_degraded_universe:
+            logger.warning(
+                "stock_st unavailable for {}; building basic-only listed_only universe; "
+                "ST/age/liquidity/market-cap/suspension/limit filters are disabled",
+                trade_date,
+            )
+            return _listed_only_detail(basic, trade_date)
+        else:
+            raise FileNotFoundError(
+                f"stock_st data not found for {trade_date}; strict PIT universe refuses "
+                "listed_only fallback. Sync stock_st first or explicitly set "
+                "allow_degraded_universe=True"
+            )
     daily_today = _read_daily_table(data_path, "daily_kline", trade_date)
     daily_basic = _read_daily_table(data_path, "daily_basic", trade_date)
     stock_st, st_filter_status = _read_optional_daily_table(data_path, "stock_st", trade_date)
@@ -295,11 +332,16 @@ def _read_daily_table(data_dir: Path, table_name: str, trade_date: dt.date) -> p
 
 
 def _listed_only_detail(basic: pd.DataFrame, trade_date: dt.date) -> pd.DataFrame:
+    """Fallback needing only stock_basic; intentionally applies no trade-quality filters."""
     df = basic.copy()
     trade_ts = pd.Timestamp(trade_date)
     list_date = pd.to_datetime(df["list_date"], errors="coerce")
     delist_date = pd.to_datetime(df["delist_date"], errors="coerce")
-    eligible = _is_a_share_common(df) & (list_date <= trade_ts) & (delist_date.isna() | (delist_date > trade_ts))
+    eligible = (
+        _is_a_share_common(df)
+        & (list_date <= trade_ts)
+        & (delist_date.isna() | (delist_date > trade_ts))
+    )
     df["trade_date"] = trade_date
     df["st_filter_status"] = "listed_only"
     df["in_research_base"] = eligible
