@@ -13,6 +13,9 @@ FIRST_UNIVERSE_DATE = dt.date(2016, 1, 1)
 PROGRESS_INTERVAL = 50
 BASE_UNIVERSES = ("univ_research_base", "univ_trade_base")
 DERIVED_TRADE_UNIVERSES = ("univ_trade_smallcap",)
+RESEARCH_BOTTOM_MARKET_CAP_PCT = 0.0
+TRADE_BOTTOM_MARKET_CAP_PCT = 0.0
+SMALLCAP_UNIVERSE_PCT = 0.20
 INDEX_UNIVERSES = {
     "univ_trade_hs300": "399300.SZ",
     "univ_trade_zz500": "000905.SH",
@@ -32,7 +35,9 @@ def build_universes_range(
     end = end_date or _latest_complete_source_date(
         data_path, require_stock_st=not allow_degraded_universe
     )
-    start = start_date or _default_range_start(data_path, end, incremental)
+    start = start_date or _default_range_start(
+        data_path, end, incremental, allow_degraded_universe
+    )
     if start > end:
         if start_date is not None:
             raise ValueError("start_date must be on or before end_date")
@@ -55,7 +60,11 @@ def build_universes_range(
         f"build_universe 同步开始: {start} ~ {end}, 共 {len(trading_days)} 个交易日"
     )
     for processed, trade_date in enumerate(trading_days, start=1):
-        if incremental and _universe_partitions_exist(data_path, trade_date):
+        if incremental and _universe_partitions_exist(
+            data_path,
+            trade_date,
+            allow_degraded_universe=allow_degraded_universe,
+        ):
             skipped_days += 1
             if _should_log_progress(processed, len(trading_days)):
                 _log_range_progress(
@@ -116,7 +125,9 @@ def build_universes(
         logger.warning("build_universe listed_only: derived/index universes are not written")
         return counts
     trade_base = detail.loc[detail["in_trade_base"]]
-    smallcap_mask = detail.index.isin(_bottom_market_cap(trade_base, 0.20).index)
+    smallcap_mask = detail.index.isin(
+        _bottom_market_cap(trade_base, SMALLCAP_UNIVERSE_PCT).index
+    )
     outputs["univ_trade_smallcap"] = detail.loc[
         smallcap_mask, ["trade_date", "ts_code"]
     ]
@@ -154,12 +165,32 @@ def _open_trading_days(data_dir: Path, start: dt.date, end: dt.date) -> list[dt.
     return sorted(cal_dates[mask].tolist())
 
 
-def _universe_partitions_exist(data_dir: Path, trade_date: dt.date) -> bool:
+def _universe_partitions_exist(
+    data_dir: Path,
+    trade_date: dt.date,
+    *,
+    allow_degraded_universe: bool,
+) -> bool:
     date_part = f"date={trade_date.strftime('%Y%m%d')}"
-    return all(
-        (data_dir / "stock" / "universe" / f"name={name}" / date_part / "data.parquet").exists()
-        for name in UNIVERSE_NAMES
-    )
+    universe_root = data_dir / "stock" / "universe"
+
+    def partitions_exist(names: tuple[str, ...]) -> bool:
+        return all(
+            (universe_root / f"name={name}" / date_part / "data.parquet").exists()
+            for name in names
+        )
+
+    if partitions_exist(UNIVERSE_NAMES):
+        return True
+    if not allow_degraded_universe or not partitions_exist(BASE_UNIVERSES):
+        return False
+
+    metadata_path = universe_root / "build_meta" / f"date={trade_date.strftime('%Y%m%d')}.json"
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return False
+    return metadata.get("st_filter_status") == "listed_only"
 
 
 def _latest_complete_source_date(
@@ -188,10 +219,17 @@ def _latest_complete_source_date(
     return max(common_dates)
 
 
-def _default_range_start(data_dir: Path, end: dt.date, incremental: bool) -> dt.date:
+def _default_range_start(
+    data_dir: Path,
+    end: dt.date,
+    incremental: bool,
+    allow_degraded_universe: bool,
+) -> dt.date:
     if not incremental:
         return FIRST_UNIVERSE_DATE
-    latest_universe_date = _latest_complete_universe_date(data_dir)
+    latest_universe_date = _latest_complete_universe_date(
+        data_dir, allow_degraded_universe=allow_degraded_universe
+    )
     if latest_universe_date is None:
         return FIRST_UNIVERSE_DATE
 
@@ -201,7 +239,26 @@ def _default_range_start(data_dir: Path, end: dt.date, incremental: bool) -> dt.
     return next_days[0] if next_days else end + dt.timedelta(days=1)
 
 
-def _latest_complete_universe_date(data_dir: Path) -> dt.date | None:
+def _latest_complete_universe_date(
+    data_dir: Path, *, allow_degraded_universe: bool
+) -> dt.date | None:
+    if allow_degraded_universe:
+        base_dates = [
+            _partition_dates(data_dir / "stock" / "universe" / f"name={name}")
+            for name in BASE_UNIVERSES
+        ]
+        if any(not dates for dates in base_dates):
+            return None
+        candidates = set.intersection(*base_dates)
+        complete = [
+            trade_date
+            for trade_date in candidates
+            if _universe_partitions_exist(
+                data_dir, trade_date, allow_degraded_universe=True
+            )
+        ]
+        return max(complete) if complete else None
+
     available_dates = [
         _partition_dates(data_dir / "stock" / "universe" / f"name={name}")
         for name in UNIVERSE_NAMES
@@ -290,8 +347,12 @@ def build_universe_detail(
     df["st_filter_status"] = st_filter_status
     df["is_suspended"] = df["ts_code"].isin(set(suspend_d["ts_code"]))
     df["has_amount_liquidity"] = df["avg_amount_20d"] >= 10000
-    df["passes_research_mv"] = _not_bottom_market_cap(df, 0.02)
-    df["passes_trade_mv"] = _not_bottom_market_cap(df, 0.05)
+    df["passes_research_mv"] = _not_bottom_market_cap(
+        df, RESEARCH_BOTTOM_MARKET_CAP_PCT
+    )
+    df["passes_trade_mv"] = _not_bottom_market_cap(
+        df, TRADE_BOTTOM_MARKET_CAP_PCT
+    )
     df["is_one_price_up_limit"] = _is_one_price_limit(df, "up_limit")
     df["is_one_price_down_limit"] = _is_one_price_limit(df, "down_limit")
 
@@ -420,6 +481,8 @@ def _is_a_share_common(df: pd.DataFrame) -> pd.Series:
 
 
 def _not_bottom_market_cap(df: pd.DataFrame, pct: float) -> pd.Series:
+    if pct <= 0:
+        return pd.Series(True, index=df.index)
     valid = df["total_mv"].notna()
     result = pd.Series(False, index=df.index)
     if not valid.any():

@@ -214,7 +214,7 @@ def test_pipeline_accepts_data_sources_container(cfg, fetcher, notifier):
 def test_pipeline_registry_contains_all_tables(pipeline):
     expected = {
         "trade_cal",
-        "basic", "daily_kline", "adj_factor", "daily_basic", "stock_st",
+        "basic", "daily_kline", "adj_factor", "dividend", "daily_basic", "stock_st",
         "suspend_d", "stk_limit", "index_weight", "index_daily", "idx_anns",
         "industry", "ci_member", "sw_daily",
         "fut_basic", "fut_daily", "fut_holding", "fut_wsr", "fut_settle",
@@ -224,7 +224,7 @@ def test_pipeline_registry_contains_all_tables(pipeline):
         "fund_daily", "fund_adj", "etf_share_size", "etf_sh_cons", "etf_basic", "etf_index",
     }
     assert set(pipeline.registry.keys()) == expected
-    assert len(pipeline.registry) == 33
+    assert len(pipeline.registry) == 34
 
 
 def test_opt_daily_spec_uses_option_market_first_date(pipeline):
@@ -569,7 +569,7 @@ def test_sync_index_weight_fetches_monthly_ranges(pipeline, cfg, fetcher):
 
     with (
         patch("zer0share.sync.index.INDEX_CODES", ["399300.SZ"]),
-        patch("zer0share.sync.index.time.sleep"),
+        patch("zer0share.sync.index.time.sleep") as sleep,
     ):
         pipeline.run("index_weight", start_date="20240115", end_date="20240210")
 
@@ -581,6 +581,7 @@ def test_sync_index_weight_fetches_monthly_ranges(pipeline, cfg, fetcher):
         ("20240115", "20240131"),
         ("20240201", "20240210"),
     ]
+    assert sleep.call_args_list == [call(0.35), call(0.35)]
     assert pipeline._runtime.meta.get_last_date("index_weight:399300.SZ") == "20240210"
     assert pipeline._runtime.meta.get_last_date("index_weight") == "20240210"
 
@@ -637,11 +638,21 @@ def test_sync_industry_writes_sw_classify_and_member(pipeline, cfg, fetcher):
     assert pipeline._runtime.meta.get_last_date("sw_member") == "20240518"
 
 
-def test_sync_industry_skips_non_trading_day(pipeline, cfg, fetcher, notifier):
+def test_sync_industry_refreshes_snapshots_on_non_trading_day(pipeline, cfg, fetcher, notifier):
     _setup_non_trading_day(pipeline, cfg)
+    classify = pd.DataFrame({"index_code": ["801010.SI"]})
+    members = pd.DataFrame({"ts_code": ["600000.SH"], "in_date": ["19991110"]})
+    fetcher.fetch_sw_classify.return_value = classify
+    fetcher.fetch_sw_member.return_value = members
     pipeline.run("industry")
-    fetcher.fetch_sw_classify.assert_not_called()
-    notifier.send.assert_not_called()
+    fetcher.fetch_sw_classify.assert_called_once()
+    fetcher.fetch_sw_member.assert_called_once()
+    root = cfg.data_dir / "stock" / "industry"
+    assert SnapshotStore(root / "sw_classify" / "data.parquet").read().equals(classify)
+    assert SnapshotStore(root / "sw_member" / "data.parquet").read().equals(members)
+    today = pipeline._runtime.calendar.today()
+    assert pipeline._runtime.meta.get_last_date("sw_member") == today
+    notifier.send.assert_called_once()
 
 
 def test_sync_industry_failure_sends_alert_and_raises(pipeline, cfg, fetcher, notifier):

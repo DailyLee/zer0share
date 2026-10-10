@@ -165,6 +165,8 @@ def test_build_universe_detail_applies_core_filters(tmp_path):
     assert detail.loc["000004.SZ", "in_trade_base"] == False
     assert detail.loc["000005.SZ", "in_research_base"] == False
     assert detail.loc["000007.SZ", "in_trade_base"] == False
+    assert bool(detail.loc["000020.SZ", "in_research_base"])
+    assert bool(detail.loc["000020.SZ", "in_trade_base"])
 
 
 def test_build_universes_writes_index_intersections(tmp_path):
@@ -221,7 +223,7 @@ def test_build_universes_writes_index_intersections(tmp_path):
 
     counts = build_universes(tmp_path, trade_date)
 
-    assert counts["univ_trade_smallcap"] == 3
+    assert counts["univ_trade_smallcap"] == 4
     smallcap = pd.read_parquet(
         tmp_path
         / "stock"
@@ -230,12 +232,17 @@ def test_build_universes_writes_index_intersections(tmp_path):
         / "date=20240130"
         / "data.parquet"
     )
-    assert smallcap["ts_code"].tolist() == ["000002.SZ", "000003.SZ", "000004.SZ"]
-    assert counts["univ_trade_hs300"] == 1
+    assert smallcap["ts_code"].tolist() == [
+        "000001.SZ",
+        "000002.SZ",
+        "000003.SZ",
+        "000004.SZ",
+    ]
+    assert counts["univ_trade_hs300"] == 2
     hs300 = pd.read_parquet(
         tmp_path / "stock" / "universe" / "name=univ_trade_hs300" / "date=20240130" / "data.parquet"
     )
-    assert hs300["ts_code"].tolist() == ["000002.SZ"]
+    assert hs300["ts_code"].tolist() == ["000001.SZ", "000002.SZ"]
 
 
 def test_build_universes_range_skips_existing_partitions(tmp_path):
@@ -318,6 +325,70 @@ def test_build_universes_range_skips_existing_partitions(tmp_path):
         / "date=20240131"
         / "data.parquet"
     ).exists()
+
+
+def test_build_universes_range_skips_completed_listed_only_partitions(tmp_path):
+    trade_date = date(2024, 1, 30)
+    SnapshotStore(tmp_path / "stock" / "basic" / "data.parquet").write(
+        _basic(["000001.SZ"], trade_date)
+    )
+    write_trade_cal(
+        tmp_path,
+        "SSE",
+        pd.DataFrame(
+            {
+                "exchange": ["SSE"],
+                "cal_date": [trade_date],
+                "is_open": [True],
+                "pretrade_date": [date(2024, 1, 29)],
+            }
+        ),
+    )
+    build_universes(tmp_path, trade_date, allow_degraded_universe=True)
+
+    with patch("zer0share.universe.build_universes") as mock_build:
+        summary = build_universes_range(
+            tmp_path,
+            trade_date,
+            trade_date,
+            allow_degraded_universe=True,
+        )
+
+    mock_build.assert_not_called()
+    assert summary["built_days"] == 0
+    assert summary["skipped_days"] == 1
+
+
+def test_strict_range_rebuilds_listed_only_partitions(tmp_path):
+    trade_date = date(2024, 1, 30)
+    SnapshotStore(tmp_path / "stock" / "basic" / "data.parquet").write(
+        _basic(["000001.SZ"], trade_date)
+    )
+    write_trade_cal(
+        tmp_path,
+        "SSE",
+        pd.DataFrame(
+            {
+                "exchange": ["SSE"],
+                "cal_date": [trade_date],
+                "is_open": [True],
+                "pretrade_date": [date(2024, 1, 29)],
+            }
+        ),
+    )
+    build_universes(tmp_path, trade_date, allow_degraded_universe=True)
+
+    with patch("zer0share.universe.build_universes", return_value={}) as mock_build:
+        summary = build_universes_range(
+            tmp_path,
+            trade_date,
+            trade_date,
+            allow_degraded_universe=False,
+        )
+
+    mock_build.assert_called_once()
+    assert summary["built_days"] == 1
+    assert summary["skipped_days"] == 0
 
 
 def test_build_universes_range_logs_progress(tmp_path):

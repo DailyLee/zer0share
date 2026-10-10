@@ -1,9 +1,16 @@
 from zer0share.catalog import (
-    ADJ_FACTOR_SPEC, BASIC_SPEC, DAILY_BASIC_SPEC, DAILY_KLINE_SPEC,
-    STK_LIMIT_SPEC, STOCK_ST_SPEC, SUSPEND_D_SPEC,
+    ADJ_FACTOR_SPEC,
+    BASIC_SPEC,
+    DAILY_BASIC_SPEC,
+    DAILY_KLINE_SPEC,
+    DIVIDEND_SPEC,
+    STK_LIMIT_SPEC,
+    STOCK_ST_SPEC,
+    SUSPEND_D_SPEC,
 )
 from zer0share.storage import DailyPartitionStore, SnapshotStore
 from zer0share.sync._jobs import DailySyncJob, SnapshotSyncJob, SyncJob
+from zer0share.sync.dividend import DividendStore, DividendSyncJob
 
 
 def build_jobs(cfg, fetcher) -> list[SyncJob]:
@@ -24,6 +31,11 @@ def build_jobs(cfg, fetcher) -> list[SyncJob]:
             table_name=ADJ_FACTOR_SPEC.name, spec=ADJ_FACTOR_SPEC,
             fetch=fetcher.fetch_adj_factor,
             store=DailyPartitionStore(d / "stock" / "adj_factor"),
+        ),
+        DividendSyncJob(
+            table_name=DIVIDEND_SPEC.name, spec=DIVIDEND_SPEC,
+            fetch=fetcher.fetch_dividend,
+            store=DividendStore(d / "stock" / "dividend"), write_empty=True,
         ),
         DailySyncJob(
             table_name=DAILY_BASIC_SPEC.name, spec=DAILY_BASIC_SPEC,

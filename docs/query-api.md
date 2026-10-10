@@ -14,6 +14,8 @@ basic = pro.stock_basic(list_status="L")
 cal = pro.trade_cal(exchange="SSE", start_date="20240101", end_date="20240131")
 daily = pro.daily(ts_code="000001.SZ", start_date="20240101", end_date="20240331")
 adj = pro.adj_factor(ts_code="000001.SZ", start_date="20240101", end_date="20240331")
+dividends = pro.dividend(ts_code="000001.SZ", start_date="20240101", end_date="20240331",
+                         require_complete=True)
 daily_basic = pro.daily_basic(trade_date="20240131", fields="ts_code,trade_date,total_mv")
 st = pro.stock_st(trade_date="20240131")
 suspend = pro.suspend_d(trade_date="20240131")
@@ -94,6 +96,7 @@ opt_snapshot = pro.opt_daily(trade_date="20240102", exchange="SSE")   # 某日�
 | `trade_cal` | 查询已同步的交易日历 |
 | `daily` | 查询已同步的 A 股日线行情 |
 | `adj_factor` | 查询已同步的复权因子 |
+| `dividend` | 查询本地分红送转，区间按除权除息日；支持公告/登记日筛选及完整分区检查 |
 | `daily_basic` | 查询已同步的每日指标 |
 | `stock_st` | 查询已同步的每日 ST 股票列表 |
 | `suspend_d` | 查询已同步的每日停复牌信息 |

@@ -14,13 +14,14 @@ from zer0share.schema import (
     CI_MEMBER_COLS,
     DAILY_BASIC_COLS,
     DAILY_COLS,
+    DIVIDEND_COLS,
     ETF_BASIC_COLS,
     ETF_INDEX_COLS,
-    ETF_SHARE_SIZE_COLS,
     ETF_SH_CONS_COLS,
+    ETF_SHARE_SIZE_COLS,
+    FT_LIMIT_COLS,
     FUND_ADJ_COLS,
     FUND_DAILY_COLS,
-    FT_LIMIT_COLS,
     FUT_BASIC_COLS,
     FUT_DAILY_COLS,
     FUT_HOLDING_COLS,
@@ -31,15 +32,15 @@ from zer0share.schema import (
     FUT_WEEKLY_COLS,
     FUT_WEEKLY_DETAIL_COLS,
     FUT_WSR_COLS,
-    INDEX_DAILY_COLS,
     IDX_ANNS_COLS,
+    INDEX_DAILY_COLS,
     INDEX_WEIGHT_COLS,
     OPT_BASIC_COLS,
     OPT_DAILY_COLS,
     RICEQUANT_ETF_BASIC_COLS,
     RICEQUANT_ETF_MINUTE_COLS,
-    STOCK_ST_COLS,
     STK_LIMIT_COLS,
+    STOCK_ST_COLS,
     SUSPEND_D_COLS,
     SW_CLASSIFY_COLS,
     SW_DAILY_COLS,
@@ -82,6 +83,13 @@ ADJ_FACTOR_SPEC = DailyTableSpec(
     hive_partitioning=True,
     union_by_name=True,
     first_date="19901219",
+)
+
+DIVIDEND_SPEC = DailyTableSpec(
+    name="dividend", path_parts=("stock", "dividend"), columns=DIVIDEND_COLS,
+    parquet_pattern="date=*/data.parquet", sync_table="dividend",
+    order_by="ex_date, ts_code, end_date, imp_ann_date", date_column="ex_date",
+    hive_partitioning=True, union_by_name=True, first_date="20000101",
 )
 
 DAILY_BASIC_SPEC = DailyTableSpec(

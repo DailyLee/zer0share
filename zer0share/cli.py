@@ -87,6 +87,7 @@ STOCK_TABLES = [
     "trade_cal",
     "daily_kline",
     "adj_factor",
+    "dividend",
     "daily_basic",
     "stock_st",
     "suspend_d",

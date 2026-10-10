@@ -1,24 +1,25 @@
-import pandas as pd
-import requests
 import time
 from functools import partial
+
+import pandas as pd
+import requests
 from loguru import logger
 
 import zer0share.dateutil as dateutil
-
 from zer0share.schema import (
     ADJ_FACTOR_COLS,
     BASIC_COLS,
     CI_MEMBER_COLS,
     DAILY_BASIC_COLS,
     DAILY_COLS,
+    DIVIDEND_COLS,
     ETF_BASIC_COLS,
     ETF_INDEX_COLS,
-    ETF_SHARE_SIZE_COLS,
     ETF_SH_CONS_COLS,
+    ETF_SHARE_SIZE_COLS,
+    FT_LIMIT_COLS,
     FUND_ADJ_COLS,
     FUND_DAILY_COLS,
-    FT_LIMIT_COLS,
     FUT_BASIC_COLS,
     FUT_DAILY_COLS,
     FUT_HOLDING_COLS,
@@ -29,13 +30,13 @@ from zer0share.schema import (
     FUT_WEEKLY_COLS,
     FUT_WEEKLY_DETAIL_COLS,
     FUT_WSR_COLS,
-    INDEX_DAILY_COLS,
     IDX_ANNS_COLS,
+    INDEX_DAILY_COLS,
     INDEX_WEIGHT_COLS,
     OPT_BASIC_COLS,
     OPT_DAILY_COLS,
-    STOCK_ST_COLS,
     STK_LIMIT_COLS,
+    STOCK_ST_COLS,
     SUSPEND_D_COLS,
     SW_CLASSIFY_COLS,
     SW_DAILY_COLS,
@@ -157,6 +158,32 @@ class TushareFetcher:
             fields=",".join(DAILY_BASIC_COLS),
         )
         return _select_columns_or_empty(df, DAILY_BASIC_COLS)
+
+    def fetch_dividend(self, ex_date: str) -> pd.DataFrame:
+        """Fetch realized corporate actions by ex-date, including all pagination."""
+        pages = []
+        offset = 0
+        previous = None
+        while True:
+            next_call = getattr(self, "_dividend_next_call", 0.0)
+            delay = max(0.0, next_call - time.monotonic())
+            if delay:
+                time.sleep(delay)
+            self._dividend_next_call = time.monotonic() + 0.35  # Below 200 requests/minute.
+            frame = self._pro.dividend(ex_date=ex_date, fields=",".join(DIVIDEND_COLS),
+                                       limit=2000, offset=offset)
+            frame = _select_columns_or_empty(frame, DIVIDEND_COLS)
+            if not frame.empty and not frame.ex_date.eq(ex_date).all():
+                raise ValueError("dividend source ignored the requested ex_date")
+            if previous is not None and frame.equals(previous):
+                raise ValueError("dividend pagination did not advance; refusing truncated history")
+            pages.append(frame)
+            if len(frame) < 2000:
+                break
+            offset += len(frame)
+            previous = frame
+            time.sleep(0.2)
+        return pd.concat(pages, ignore_index=True).drop_duplicates().reset_index(drop=True)
 
     def fetch_stock_st(self, trade_date: str) -> pd.DataFrame:
         logger.debug(f"拉取ST股票列表: {trade_date}")

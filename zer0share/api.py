@@ -1,14 +1,14 @@
 import datetime as dt
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 from zer0share.config import load_config
-from zer0share.query import QueryContext
-from zer0share.query import calendar, stock, index, industry, futures, options, etf
+from zer0share.query import QueryContext, calendar, etf, futures, index, industry, options, stock
 
 
 def _check_dates(kwargs: dict) -> None:
-    for key in ("start_date", "end_date", "trade_date", "ann_date", "pub_date", "base_date"):
+    for key in ("start_date", "end_date", "trade_date", "ann_date", "pub_date", "base_date",
+                "ex_date", "record_date", "imp_ann_date"):
         val = kwargs.get(key)
         if val is not None:
             try:
@@ -41,6 +41,11 @@ class LocalPro:
     def daily_basic(self, **kwargs):
         _check_dates(kwargs)
         return stock.daily_basic(self._ctx, **kwargs)
+
+    def dividend(self, **kwargs):
+        """Local implemented ex-date history; start/end filter ex_date."""
+        _check_dates(kwargs)
+        return stock.dividend(self._ctx, **kwargs)
 
     def stock_st(self, **kwargs):
         _check_dates(kwargs)

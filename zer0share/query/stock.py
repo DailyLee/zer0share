@@ -5,8 +5,9 @@ from zer0share.catalog import (
     BASIC_SPEC,
     DAILY_BASIC_SPEC,
     DAILY_KLINE_SPEC,
-    STOCK_ST_SPEC,
+    DIVIDEND_SPEC,
     STK_LIMIT_SPEC,
+    STOCK_ST_SPEC,
     SUSPEND_D_SPEC,
 )
 from zer0share.query import QueryContext
@@ -78,6 +79,39 @@ def daily_basic(ctx: QueryContext, ts_code=None, trade_date=None,
     return _daily_repo(ctx, DAILY_BASIC_SPEC).query(
         ts_code, trade_date, start_date, end_date, fields, limit=limit, offset=offset
     )
+
+
+def dividend(ctx: QueryContext, ts_code=None, ex_date=None, start_date=None, end_date=None,
+             ann_date=None, record_date=None, imp_ann_date=None, div_proc=None, fields=None,
+             limit=None, offset=None, require_complete=False) -> pd.DataFrame:
+    """History of executed distributions, partitioned and range-filtered by ex_date."""
+    repo = _daily_repo(ctx, DIVIDEND_SPEC)
+    filters = [eq_filter(key, value, DIVIDEND_SPEC.columns)
+               for key, value in (("ann_date", ann_date), ("record_date", record_date),
+                                  ("imp_ann_date", imp_ann_date), ("div_proc", div_proc))
+               if value is not None]
+    if require_complete:
+        from zer0share.query.calendar import trade_cal
+
+        start, end = ex_date or start_date, ex_date or end_date
+        if start is None or end is None:
+            raise ValueError("require_complete needs ex_date or bounded start/end dates")
+        calendar = trade_cal(ctx, start_date=start, end_date=end, fields="cal_date,is_open")
+        if calendar.empty:
+            raise FileNotFoundError("dividend coverage needs a complete local trading calendar")
+        dates = pd.to_datetime(calendar.cal_date).dt.strftime("%Y%m%d")
+        expected = set(pd.date_range(start, end).strftime("%Y%m%d"))
+        if set(dates) != expected:
+            raise FileNotFoundError(
+                "local trading calendar does not cover requested dividend dates"
+            )
+        missing = [date for date in dates.loc[calendar.is_open.astype(bool)]
+                   if not (repo.table_dir / f"date={date}" / "data.parquet").exists()]
+        if missing:
+            raise FileNotFoundError(f"dividend partitions not synchronized: {missing[:10]} "
+                                    f"({len(missing)} missing)")
+    return repo.query(ts_code, ex_date, start_date, end_date, fields,
+                      filters=filters, limit=limit, offset=offset)
 
 
 def stock_st(ctx: QueryContext, ts_code=None, trade_date=None,

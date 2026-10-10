@@ -11,6 +11,7 @@ from zer0share.sync import SyncRuntime
 from zer0share.sync._jobs import CalendarDateSyncJob, SyncJob
 
 INDEX_CODES = ["399300.SZ", "000905.SH", "000852.SH"]
+INDEX_WEIGHT_REQUEST_INTERVAL_SECONDS = 0.35
 
 
 def _index_weight_meta_key(index_code: str) -> str:
@@ -50,7 +51,11 @@ class IndexWeightSyncJob(SyncJob):
                 for processed, (month_start, month_end) in enumerate(ranges, start=1):
                     df = self._fetch(index_code, month_start, month_end)
                     requests += 1
-                    time.sleep(0.2)
+                    # Tushare limits index_weight to 200 requests/minute.  The
+                    # theoretical boundary is 0.3s; keep a small safety margin
+                    # so scheduling and server-side window rounding do not
+                    # intermittently trigger code 40203.
+                    time.sleep(INDEX_WEIGHT_REQUEST_INTERVAL_SECONDS)
                     if df.empty:
                         empty_months += 1
                     else:

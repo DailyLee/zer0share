@@ -29,8 +29,7 @@ class IndustrySyncJob(SyncJob):
         self._store_member = store_member
 
     def run(self, rt: SyncRuntime, start_date=None, end_date=None) -> None:
-        if rt.calendar.skip_if_not_trading("SSE"):
-            return
+        # Historical member/classification snapshots can be refreshed on any day.
         today = rt.calendar.today()
         try:
             df_classify = self._fetch_classify()
