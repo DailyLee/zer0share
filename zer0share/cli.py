@@ -88,6 +88,7 @@ STOCK_TABLES = [
     "daily_kline",
     "adj_factor",
     "dividend",
+    "financial_pit",
     "daily_basic",
     "stock_st",
     "suspend_d",
@@ -299,3 +300,128 @@ def scheduler_cmd(action: str) -> None:
     from zer0share.scheduler import start_scheduler
 
     start_scheduler()
+
+
+@cli.command("sync-financial")
+@click.option(
+    "--mode",
+    type=click.Choice(["full", "incremental"]),
+    default="full",
+    show_default=True,
+    help="full: 按 ts_code 断点续传全历史拉取；incremental: 基于 disclosure_date 定向重拉",
+)
+@click.option(
+    "--tables",
+    default="income,balancesheet,cashflow",
+    show_default=True,
+    help="逗号分隔的财务报表名（仅支持 income,balancesheet,cashflow）",
+)
+@click.option("--start-date", default="20120101", show_default=True, callback=_validate_date)
+@click.option("--end-date", default=None, callback=_validate_date)
+@click.option("--rpm", type=int, default=70, show_default=True, help="每分钟最大请求数（默认 70，低于 80 硬限）")
+@click.option("--exclude-bj", is_flag=True, default=False, help="排除北交所 .BJ 代码")
+@click.option("--ts-codes", default=None, help="逗号分隔的指定股票代码（如冒烟测试）")
+@click.option("--lookback-days", type=int, default=20, show_default=True, help="增量模式回看天数")
+@click.option("--disclosure-quarters", type=int, default=6, show_default=True, help="增量模式同步最近几个报告期")
+@click.option("--disclosure-periods", default=None, help="增量模式显式指定报告期 end_date，逗号分隔")
+@click.option("--force-refresh", is_flag=True, default=False, help="忽略已完成断点强制重拉")
+@click.option("--config", "config_path", default="config/settings.toml", show_default=True)
+def sync_financial_cmd(
+    mode: str,
+    tables: str,
+    start_date: str,
+    end_date: str | None,
+    rpm: int,
+    exclude_bj: bool,
+    ts_codes: str | None,
+    lookback_days: int,
+    disclosure_quarters: int,
+    disclosure_periods: str | None,
+    force_refresh: bool,
+    config_path: str,
+) -> None:
+    """同步 A 股三大财务报表及 disclosure_date（非 VIP 接口，支持断点续传）。"""
+    from zer0share.fetcher import TushareProClient
+    from zer0share.financial_schema import FINANCIAL_TABLES
+    from zer0share.sync.financial import default_checkpoint_db_path, sync_financial_statements
+
+    parsed_tables = tuple(t.strip() for t in tables.split(",") if t.strip())
+    if not parsed_tables or any(t not in FINANCIAL_TABLES for t in parsed_tables):
+        raise click.UsageError(f"--tables 仅支持 {','.join(FINANCIAL_TABLES)}")
+    if end_date is not None and end_date < start_date:
+        raise click.UsageError("--end-date must be on or after --start-date")
+    if rpm <= 0:
+        raise click.UsageError("--rpm must be positive")
+
+    parsed_codes = [c.strip() for c in ts_codes.split(",") if c.strip()] if ts_codes else None
+    parsed_periods = (
+        [p.strip() for p in disclosure_periods.split(",") if p.strip()]
+        if disclosure_periods
+        else None
+    )
+
+    cfg = load_config(Path(config_path))
+    init_logger(cfg.log_path)
+    pro_client = TushareProClient(cfg.tushare_token)
+    ckpt_path = default_checkpoint_db_path(cfg.db_path)
+
+    summary = sync_financial_statements(
+        data_dir=cfg.data_dir,
+        checkpoint_db_path=ckpt_path,
+        pro_client=pro_client,
+        mode=mode,
+        tables=parsed_tables,
+        start_date=start_date,
+        end_date=end_date,
+        rpm=rpm,
+        exclude_bj=exclude_bj,
+        ts_codes=parsed_codes,
+        lookback_days=lookback_days,
+        disclosure_quarters=disclosure_quarters,
+        disclosure_periods=parsed_periods,
+        force_refresh=force_refresh,
+    )
+    if summary.gap_warning is not None:
+        click.echo(f"WARNING: {summary.gap_warning}", err=True)
+    click.echo(
+        f"mode={summary.mode} codes={summary.changed_codes}/{summary.total_codes} "
+        f"done={summary.done} empty={summary.empty} skipped={summary.skipped} "
+        f"failed={summary.failed} elapsed={summary.elapsed_seconds:.1f}s"
+    )
+    if sum(summary.failed.values()) > 0:
+        raise click.exceptions.Exit(1)
+
+
+@cli.command("build-financial-pit")
+@click.option("--output", "output_path", default=None, help="输出 PIT Parquet 路径（默认 data/stock/financial_pit/values.parquet）")
+@click.option("--audit-output", "audit_path", default=None, help="审计摘要 JSON 路径")
+@click.option("--jump-threshold", type=float, default=0.30, show_default=True, help="重述异常跳变阈值（如 0.30 表示 >=30%）")
+@click.option("--strict-anomalies", is_flag=True, default=False, help="发现重述异常时返回非零退出码（用于自动化门禁）")
+@click.option("--min-year", type=int, default=2012, show_default=True)
+@click.option("--max-year", type=int, default=2026, show_default=True)
+@click.option("--config", "config_path", default="config/settings.toml", show_default=True)
+def build_financial_pit_cmd(
+    output_path: str | None,
+    audit_path: str | None,
+    jump_threshold: float,
+    strict_anomalies: bool,
+    min_year: int,
+    max_year: int,
+    config_path: str,
+) -> None:
+    """构建并强校验 downstream schema:financial-pit-values@1 长表及配套 sidecar。"""
+    from zer0share.financial_pit import build_financial_pit, format_pit_audit_summary
+
+    cfg = load_config(Path(config_path))
+    init_logger(cfg.log_path)
+    audit = build_financial_pit(
+        cfg.data_dir,
+        output_path=Path(output_path) if output_path else None,
+        audit_path=Path(audit_path) if audit_path else None,
+        min_year=min_year,
+        max_year=max_year,
+        jump_threshold=jump_threshold,
+    )
+    click.echo(format_pit_audit_summary(audit))
+    if strict_anomalies and audit.get("anomalies_total", 0) > 0:
+        raise click.exceptions.Exit(1)

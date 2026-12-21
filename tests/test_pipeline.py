@@ -214,7 +214,7 @@ def test_pipeline_accepts_data_sources_container(cfg, fetcher, notifier):
 def test_pipeline_registry_contains_all_tables(pipeline):
     expected = {
         "trade_cal",
-        "basic", "daily_kline", "adj_factor", "dividend", "daily_basic", "stock_st",
+        "basic", "daily_kline", "adj_factor", "dividend", "financial_pit", "daily_basic", "stock_st",
         "suspend_d", "stk_limit", "index_weight", "index_daily", "idx_anns",
         "industry", "ci_member", "sw_daily",
         "fut_basic", "fut_daily", "fut_holding", "fut_wsr", "fut_settle",
@@ -224,7 +224,7 @@ def test_pipeline_registry_contains_all_tables(pipeline):
         "fund_daily", "fund_adj", "etf_share_size", "etf_sh_cons", "etf_basic", "etf_index",
     }
     assert set(pipeline.registry.keys()) == expected
-    assert len(pipeline.registry) == 34
+    assert len(pipeline.registry) == 35
 
 
 def test_opt_daily_spec_uses_option_market_first_date(pipeline):

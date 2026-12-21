@@ -41,6 +41,7 @@ uv run python main.py sync --table basic        # 股票基础信息
 uv run python main.py sync --table daily_kline  # 日线行情（依赖交易日历）
 uv run python main.py sync --table adj_factor   # 复权因子（依赖交易日历）
 uv run python main.py sync --table dividend     # 分红送转（按除权日分区，依赖交易日历）
+uv run python main.py sync --table financial_pit # 三大财报增量（disclosure_date 驱动）+ PIT 长表重建
 uv run python main.py sync --table daily_basic  # 每日指标：总市值、流通市值等
 uv run python main.py sync --table stock_st     # 每日 ST 股票列表
 uv run python main.py sync --table suspend_d    # 每日停牌列表
@@ -133,6 +134,7 @@ basic             = "02:05"
 stk_limit         = "09:15"   # 8:40 ready; delayed to avoid early empty responses
 adj_factor        = "09:25"   # 9:15~9:20 ready
 dividend          = "21:20"   # 晚间更新，增量回看最近 90 天修正日期
+financial_pit     = "21:40"   # 三大财报增量（disclosure_date 驱动）+ 重建 PIT 长表与 sidecar
 stock_st          = "09:28"   # 9:20 ready
 # 收盘后第一波 — 日线行情（15:00~16:00 ready）
 daily_kline       = "16:10"

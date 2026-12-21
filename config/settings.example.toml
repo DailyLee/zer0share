@@ -8,6 +8,7 @@ log_path = "logs/pipeline.log"
 
 [scheduler]
 dividend = "21:20"          # 分红送股，按除权除息日分区；增量复查最近 90 天
+financial_pit = "21:40"     # 三大财报增量（disclosure_date 驱动）+ 重建 PIT 长表与 sidecar
 # 凌晨 — 静态参考数据（增量检查，数据已最新时零API消耗）
 trade_cal         = "02:00"
 basic             = "02:05"
