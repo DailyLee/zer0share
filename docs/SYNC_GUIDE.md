@@ -21,6 +21,25 @@
 `sync --table industry` 刷新行业分类和历史成员快照，可在非交易日执行；
 它不生成当日行情，也不填补供应商未提供的历史成员区间。
 
+SW2014 成员历史另用 `sync --table sw2014_member` 全量补齐。它从
+`index_classify(src="SW2014")` 获取三级分类，再逐类、分页读取旧版 `index_member`
+的 `is_new=Y/N` 记录，按2014分类树补充一级/二级归属。不要把两个版本的一级代码都
+传给 `index_member_all` 就认为已经取得两个版本的成员历史；行业代码存在重用。
+新快照独立保存到 `stock/industry/sw2014_member/data.parquet`，全部请求和有效数据检查
+成功后替换该文件，并保存 `sync-*.json` 来源及空分类回执，不覆盖原 `sw_member`。
+每次下载的分类树与原始响应保存在该目录的 `downloads/<run-id>/`；请求失败也保留已取回页面。
+退出日期不晚于进入日期的供应商异常区间单列在 `rejected-intervals.parquet`，不修改日期，
+不进入可用快照，回执披露排除数量；完整原始数据保留在 `raw-members.parquet`。
+旧接口限速低于200次/分钟，限流错误有限重试，其他错误向上抛出。
+供应商空分类如实记录；有效区间历史不构成历史发布时间证明。
+
+```bash
+uv run python main.py sync --table sw2014_member
+```
+
+本地查询显式使用 `pro.index_member_all(src="SW2014", is_new="N")`；
+`src="SW2021"` 或省略 `src` 沿用原 `sw_member`。SW2014 缺失时报错，不回退到另一个版本。
+
 一键同步全部，或按专题分组同步：
 
 ```bash
@@ -52,6 +71,15 @@ uv run python main.py sync --table idx_anns     # 指数公司公告（自然日
 uv run python main.py sync --table industry     # 申万行业分类 + 成分映射
 uv run python main.py sync --table ci_member    # 中信行业成分映射
 uv run python main.py sync --table sw_daily     # 申万行业指数日线行情
+```
+
+`index_daily` 默认包含 `H20903.CSI`（中证 A 股全收益，市值加权、含分红再投资）。
+补入新指数历史时指定日期范围；已有日期分区会补齐缺少的指数代码，保留已存在的记录。
+该全收益序列提供收盘点位及日涨跌幅，Tushare 的 `open/high/low` 为空，成交量额也存在缺失；
+保留供应商缺失值，不用收盘价填充开盘价。
+
+```bash
+uv run python main.py sync --table index_daily --start-date 20100101 --end-date 20261029
 ```
 
 ### ETF 专题（可选）

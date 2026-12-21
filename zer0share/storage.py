@@ -184,7 +184,7 @@ class DailyPartitionStore:
         path = self._dir / f"date={trade_date}" / "data.parquet"
         if not path.exists():
             return pd.DataFrame()
-        return pq.read_table(path).to_pandas()
+        return pq.ParquetFile(path).read().to_pandas()
 
 
 class SnapshotStore:

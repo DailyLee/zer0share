@@ -42,6 +42,7 @@ idx_anns = pro.idx_anns(
 # 行业（用于行业中性化）
 sw_industries = pro.index_classify(level="L1", src="SW2021")       # 申万一级行业列表
 sw_member = pro.index_member_all(ts_code="000001.SZ", is_new="Y")  # 查股票所属申万行业
+sw2014 = pro.index_member_all(src="SW2014", ts_code="000001.SZ")  # 独立的2014版成员历史
 ci_member = pro.ci_index_member(ts_code="000001.SZ", is_new="Y")   # 查股票所属中信行业
 sw_daily = pro.sw_daily(trade_date="20240131")                     # 申万行业指数日线
 

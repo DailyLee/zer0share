@@ -10,7 +10,7 @@ from zer0share.storage import DailyPartitionStore, IndexWeightStore
 from zer0share.sync import SyncRuntime
 from zer0share.sync._jobs import CalendarDateSyncJob, SyncJob
 
-INDEX_CODES = ["399300.SZ", "000905.SH", "000852.SH"]
+INDEX_CODES = ["399300.SZ", "000905.SH", "000852.SH", "932000.CSI"]
 INDEX_WEIGHT_REQUEST_INTERVAL_SECONDS = 0.35
 
 
@@ -141,14 +141,21 @@ class IndexDailySyncJob(SyncJob):
 
         for trade_date_value, part in combined.groupby("trade_date"):
             trade_date = str(trade_date_value)
+            part = part.drop_duplicates(subset=["ts_code", "trade_date"])
+            added_rows = len(part)
             if self._store.exists(trade_date):
-                skipped_existing += 1
-                continue
+                existing = self._store.read(trade_date)
+                missing = part.loc[~part["ts_code"].isin(existing["ts_code"])]
+                if missing.empty:
+                    skipped_existing += 1
+                    continue
+                added_rows = len(missing)
+                part = pd.concat([existing, missing], ignore_index=True)
             self._store.write(trade_date, part.reset_index(drop=True))
             if frontier is None or trade_date > frontier:
                 rt.meta.update_last_date("index_daily", trade_date)
                 frontier = trade_date
-            total_rows += len(part)
+            total_rows += added_rows
             if first_written is None:
                 first_written = trade_date
             last_written = trade_date

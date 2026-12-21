@@ -216,7 +216,7 @@ def test_pipeline_registry_contains_all_tables(pipeline):
         "trade_cal",
         "basic", "daily_kline", "adj_factor", "dividend", "financial_pit", "daily_basic", "stock_st",
         "suspend_d", "stk_limit", "index_weight", "index_daily", "idx_anns",
-        "industry", "ci_member", "sw_daily",
+        "industry", "sw2014_member", "ci_member", "sw_daily",
         "fut_basic", "fut_daily", "fut_holding", "fut_wsr", "fut_settle",
         "fut_mapping", "ft_limit", "fut_weekly", "fut_monthly",
         "fut_index_daily", "fut_weekly_detail",
@@ -224,7 +224,7 @@ def test_pipeline_registry_contains_all_tables(pipeline):
         "fund_daily", "fund_adj", "etf_share_size", "etf_sh_cons", "etf_basic", "etf_index",
     }
     assert set(pipeline.registry.keys()) == expected
-    assert len(pipeline.registry) == 35
+    assert len(pipeline.registry) == 36
 
 
 def test_opt_daily_spec_uses_option_market_first_date(pipeline):
@@ -236,12 +236,16 @@ def test_pipeline_run_unknown_table_raises(pipeline):
         pipeline.run("nonexistent")
 
 
-def test_run_all_runs_all_26_jobs(pipeline, cfg):
+def test_run_all_runs_all_26_jobs(pipeline, cfg, fetcher):
     """Smoke test: run_all() on a fully up-to-date pipeline raises no exception."""
     # Mark all tables as already synced to today so every job returns immediately
     today = "20240102"
     pipeline._runtime.calendar._today_fn = lambda: today
     _setup_trade_cal(pipeline, cfg, trade_date=today, is_open=True)
+    # This historical snapshot refreshes even when its sync date is current.
+    fetcher.fetch_sw2014_member.return_value = pd.DataFrame({
+        "ts_code": ["600001.SH"], "in_date": ["20140101"],
+    })
 
     # Mark every registered table as already synced
     for table_name in pipeline.registry:
@@ -732,9 +736,11 @@ def test_sync_index_daily_writes_date_partitions(pipeline, cfg, fetcher):
     assert DailyPartitionStore(cfg.data_dir / "index" / "index_daily").exists("20240102")
 
 
-def test_sync_index_daily_skips_existing_partitions(pipeline, cfg, fetcher):
+def test_sync_index_daily_backfills_missing_codes_without_replacing_existing(pipeline, cfg, fetcher):
     existing = _index_daily_df(ts_code="000300.SH", trade_date="20240102")
-    DailyPartitionStore(cfg.data_dir / "index" / "index_daily").write("20240102", existing)
+    existing.loc[:, "close"] = 3510.0
+    store = DailyPartitionStore(cfg.data_dir / "index" / "index_daily")
+    store.write("20240102", existing)
     pipeline._runtime.calendar._today_fn = lambda: "20240102"
 
     fetcher.fetch_index_daily.side_effect = [
@@ -743,9 +749,24 @@ def test_sync_index_daily_skips_existing_partitions(pipeline, cfg, fetcher):
     ]
 
     with patch("zer0share.sync.index.time.sleep"):
-        pipeline.run("index_daily")
+        pipeline.run("index_daily", start_date="20240102", end_date="20240102")
 
-    assert DailyPartitionStore(cfg.data_dir / "index" / "index_daily").exists("20240102")
+    actual = store.read("20240102")
+    assert "H20903.CSI" in set(actual.ts_code)
+    assert set(actual.ts_code) == set(INDEX_DAILY_CODES)
+    assert actual.loc[actual.ts_code == "000300.SH", "close"].item() == 3510.0
+    assert list(actual.columns) == list(existing.columns)
+
+    # A repeated historical preparation must not rewrite or duplicate the partition.
+    fetcher.fetch_index_daily.side_effect = [
+        _index_daily_df(ts_code=ts_code, trade_date="20240102")
+        for ts_code in INDEX_DAILY_CODES
+    ]
+    with patch("zer0share.sync.index.time.sleep"), patch.object(store, "write") as write:
+        pipeline.registry["index_daily"]._store = store
+        pipeline.run("index_daily", start_date="20240102", end_date="20240102")
+    write.assert_not_called()
+    pd.testing.assert_frame_equal(store.read("20240102"), actual)
 
 
 def test_sync_index_daily_up_to_date_skips_fetch(pipeline, cfg, fetcher):

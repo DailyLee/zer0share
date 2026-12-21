@@ -97,6 +97,7 @@ STOCK_TABLES = [
     "index_weight",
     "idx_anns",
     "industry",
+    "sw2014_member",
     "sw_daily",
     "ci_member",
 ]

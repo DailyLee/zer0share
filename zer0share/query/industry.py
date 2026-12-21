@@ -34,16 +34,21 @@ def index_classify(ctx: QueryContext, index_code=None, level=None, src=None,
 
 def index_member_all(ctx: QueryContext, l1_code=None, l2_code=None, l3_code=None,
                      ts_code=None, is_new=None, fields=None,
-                     limit: int | None = None, offset: int | None = None) -> pd.DataFrame:
+                     limit: int | None = None, offset: int | None = None,
+                     src: str | None = None) -> pd.DataFrame:
     """Query Shenwan industry membership: which stocks belong to which SW industry."""
+    if src not in (None, "SW2014", "SW2021"):
+        raise ValueError("src must be SW2014 or SW2021")
+    legacy = src == "SW2014"
+    table = "sw2014_member" if legacy else "sw_member"
     repo = BaseParquetRepository(
         ctx,
         TableSpec(
-            name="sw_member",
-            path_parts=("stock", "industry", "sw_member"),
+            name=table,
+            path_parts=("stock", "industry", table),
             columns=SW_MEMBER_COLS,
             parquet_pattern="data.parquet",
-            sync_table="industry",
+            sync_table="sw2014_member" if legacy else "industry",
             order_by="ts_code, l1_code",
         ),
     )

@@ -134,8 +134,13 @@ class SwDailySyncJob(SyncJob):
 
 
 def build_jobs(cfg, fetcher) -> list[SyncJob]:
+    from zer0share.sync.sw2014 import Sw2014MemberSyncJob
+
     d = cfg.data_dir
     return [
+        Sw2014MemberSyncJob(
+            fetcher.fetch_sw2014_member, d / "stock" / "industry" / "sw2014_member",
+        ),
         IndustrySyncJob(
             fetch_classify=fetcher.fetch_sw_classify,
             fetch_member=fetcher.fetch_sw_member,

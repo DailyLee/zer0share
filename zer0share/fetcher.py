@@ -74,7 +74,9 @@ INDEX_DAILY_CODES = [
     "000300.SH",  # 沪深300
     "000905.SH",  # 中证500
     "000852.SH",  # 中证1000
+    "932000.CSI",  # 中证2000
     "000985.SH",  # 中证全指
+    "H20903.CSI",  # 中证A股全收益（市值加权，含分红再投资）
     "399006.SZ",  # 创业板指
     "000688.SH",  # 科创50
     "399005.SZ",  # 中小板指
@@ -520,6 +522,12 @@ class TushareFetcher:
             .reset_index(drop=True)
         )
         return _select_columns_or_empty(result, SW_MEMBER_COLS)
+
+    def fetch_sw2014_member(self, *, staging_dir=None) -> pd.DataFrame:
+        """Fetch legacy SW2014 membership with explicit taxonomy and pagination."""
+        from zer0share.sw2014 import fetch_members
+
+        return fetch_members(self._pro, staging_dir=staging_dir)
 
     def fetch_sw_daily(
         self, ts_code: str, start_date: str, end_date: str
