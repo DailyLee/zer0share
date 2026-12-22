@@ -4,6 +4,7 @@ from zer0share.catalog import (
     DAILY_BASIC_SPEC,
     DAILY_KLINE_SPEC,
     DIVIDEND_SPEC,
+    NAMECHANGE_SPEC,
     STK_LIMIT_SPEC,
     STOCK_ST_SPEC,
     SUSPEND_D_SPEC,
@@ -11,6 +12,7 @@ from zer0share.catalog import (
 from zer0share.storage import DailyPartitionStore, SnapshotStore
 from zer0share.sync._jobs import DailySyncJob, SnapshotSyncJob, SyncJob
 from zer0share.sync.dividend import DividendStore, DividendSyncJob
+from zer0share.sync.namechange import NamechangeStore, NamechangeSyncJob
 
 
 def build_jobs(cfg, fetcher) -> list[SyncJob]:
@@ -21,6 +23,12 @@ def build_jobs(cfg, fetcher) -> list[SyncJob]:
             fetch=fetcher.fetch_basic,
             store=SnapshotStore(d / "stock" / "basic" / "data.parquet"),
             skip_non_trading=False,
+        ),
+        NamechangeSyncJob(
+            table_name=NAMECHANGE_SPEC.name,
+            spec=NAMECHANGE_SPEC,
+            fetch=fetcher.fetch_namechange,
+            store=NamechangeStore(d / "stock" / "namechange" / "data.parquet"),
         ),
         DailySyncJob(
             table_name=DAILY_KLINE_SPEC.name, spec=DAILY_KLINE_SPEC,

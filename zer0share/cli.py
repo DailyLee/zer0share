@@ -84,6 +84,7 @@ ETF_TABLES = [
 
 STOCK_TABLES = [
     "basic",
+    "namechange",
     "trade_cal",
     "daily_kline",
     "adj_factor",

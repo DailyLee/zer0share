@@ -12,6 +12,7 @@ financial_pit = "21:40"     # 三大财报增量（disclosure_date 驱动）+ �
 # 凌晨 — 静态参考数据（增量检查，数据已最新时零API消耗）
 trade_cal         = "02:00"
 basic             = "02:05"
+namechange        = "02:06"   # 股票更名历史快照，增量复查最近 60 天 ann_date
 
 # 盘前 — Tushare 盘前推送
 stk_limit         = "09:15"   # 8:40 ready; delayed to avoid early empty responses

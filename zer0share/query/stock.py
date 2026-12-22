@@ -6,6 +6,7 @@ from zer0share.catalog import (
     DAILY_BASIC_SPEC,
     DAILY_KLINE_SPEC,
     DIVIDEND_SPEC,
+    NAMECHANGE_SPEC,
     STK_LIMIT_SPEC,
     STOCK_ST_SPEC,
     SUSPEND_D_SPEC,
@@ -51,6 +52,20 @@ def stock_basic(ctx: QueryContext, ts_code=None, name=None, market=None,
         filters.append(eq_filter("exchange", exchange, BASIC_SPEC.columns))
     if is_hs is not None:
         filters.append(eq_filter("is_hs", is_hs, BASIC_SPEC.columns))
+    return repo.query(fields=fields, filters=filters, limit=limit, offset=offset)
+
+
+def namechange(ctx: QueryContext, ts_code=None, start_date=None,
+               end_date=None, fields=None,
+               limit: int | None = None, offset: int | None = None) -> pd.DataFrame:
+    """Query historical stock name changes (start_date/end_date filter ann_date)."""
+    repo = _base_repo(ctx, NAMECHANGE_SPEC)
+    filters: list[SqlFilter] = []
+    if ts_code is not None:
+        filters.append(in_filter("ts_code", ts_code, NAMECHANGE_SPEC.columns))
+    filters.extend(
+        date_range_filters("ann_date", None, start_date, end_date, NAMECHANGE_SPEC.columns)
+    )
     return repo.query(fields=fields, filters=filters, limit=limit, offset=offset)
 
 

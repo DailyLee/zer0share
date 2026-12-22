@@ -35,6 +35,7 @@ from zer0share.schema import (
     IDX_ANNS_COLS,
     INDEX_DAILY_COLS,
     INDEX_WEIGHT_COLS,
+    NAMECHANGE_COLS,
     OPT_BASIC_COLS,
     OPT_DAILY_COLS,
     RICEQUANT_ETF_BASIC_COLS,
@@ -59,6 +60,16 @@ BASIC_SPEC = TableSpec(
     parquet_pattern="data.parquet",
     sync_table="basic",
     order_by="ts_code",
+)
+
+NAMECHANGE_SPEC = TableSpec(
+    name="namechange",
+    path_parts=("stock", "namechange"),
+    columns=NAMECHANGE_COLS,
+    parquet_pattern="data.parquet",
+    sync_table="namechange",
+    order_by="ts_code, start_date, ann_date",
+    first_date="19900101",
 )
 
 DAILY_KLINE_SPEC = DailyTableSpec(

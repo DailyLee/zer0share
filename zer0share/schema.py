@@ -50,6 +50,7 @@ DAILY_BASIC_COLS = [
     "limit_status",
 ]
 STOCK_ST_COLS = ["ts_code", "name", "trade_date", "type", "type_name"]
+NAMECHANGE_COLS = ["ts_code", "name", "start_date", "end_date", "ann_date", "change_reason"]
 SUSPEND_D_COLS = ["ts_code", "trade_date", "suspend_timing", "suspend_type"]
 STK_LIMIT_COLS = ["trade_date", "ts_code", "pre_close", "up_limit", "down_limit"]
 INDEX_WEIGHT_COLS = ["index_code", "con_code", "trade_date", "weight"]

@@ -30,6 +30,11 @@ class LocalPro:
     def stock_basic(self, **kwargs):
         return stock.stock_basic(self._ctx, **kwargs)
 
+    def namechange(self, **kwargs):
+        """Query local stock namechange history (start_date/end_date filter ann_date)."""
+        _check_dates(kwargs)
+        return stock.namechange(self._ctx, **kwargs)
+
     def daily(self, **kwargs):
         _check_dates(kwargs)
         return stock.daily(self._ctx, **kwargs)
@@ -173,6 +178,7 @@ class LocalPro:
     def query(self, api_name: str, **kwargs):
         dispatch = {
             "stock_basic": self.stock_basic,
+            "namechange": self.namechange,
             "trade_cal": self.trade_cal,
             "daily": self.daily,
             "adj_factor": self.adj_factor,

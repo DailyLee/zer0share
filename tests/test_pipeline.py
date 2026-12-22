@@ -214,7 +214,7 @@ def test_pipeline_accepts_data_sources_container(cfg, fetcher, notifier):
 def test_pipeline_registry_contains_all_tables(pipeline):
     expected = {
         "trade_cal",
-        "basic", "daily_kline", "adj_factor", "dividend", "financial_pit", "daily_basic", "stock_st",
+        "basic", "namechange", "daily_kline", "adj_factor", "dividend", "financial_pit", "daily_basic", "stock_st",
         "suspend_d", "stk_limit", "index_weight", "index_daily", "idx_anns",
         "industry", "sw2014_member", "ci_member", "sw_daily",
         "fut_basic", "fut_daily", "fut_holding", "fut_wsr", "fut_settle",
@@ -224,7 +224,7 @@ def test_pipeline_registry_contains_all_tables(pipeline):
         "fund_daily", "fund_adj", "etf_share_size", "etf_sh_cons", "etf_basic", "etf_index",
     }
     assert set(pipeline.registry.keys()) == expected
-    assert len(pipeline.registry) == 36
+    assert len(pipeline.registry) == 37
 
 
 def test_opt_daily_spec_uses_option_market_first_date(pipeline):
@@ -243,6 +243,8 @@ def test_run_all_runs_all_26_jobs(pipeline, cfg, fetcher):
     pipeline._runtime.calendar._today_fn = lambda: today
     _setup_trade_cal(pipeline, cfg, trade_date=today, is_open=True)
     # This historical snapshot refreshes even when its sync date is current.
+    # This historical snapshot refreshes even when its sync date is current.
+    fetcher.fetch_namechange.return_value = pd.DataFrame()
     fetcher.fetch_sw2014_member.return_value = pd.DataFrame({
         "ts_code": ["600001.SH"], "in_date": ["20140101"],
     })

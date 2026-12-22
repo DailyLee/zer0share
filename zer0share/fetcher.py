@@ -33,6 +33,7 @@ from zer0share.schema import (
     IDX_ANNS_COLS,
     INDEX_DAILY_COLS,
     INDEX_WEIGHT_COLS,
+    NAMECHANGE_COLS,
     OPT_BASIC_COLS,
     OPT_DAILY_COLS,
     STK_LIMIT_COLS,
@@ -89,6 +90,8 @@ FUT_INDEX_CODES = ["NHCI.NH", "NHAI.NH", "NHMI.NH"]
 
 OPTIONS_EXCHANGES = ["SSE", "SZSE", "CFFEX", "DCE", "SHFE", "CZCE"]
 
+NAMECHANGE_PAGE_LIMIT = 5000
+
 
 class TushareProClient:
     """Tushare Pro HTTP 客户端。
@@ -141,6 +144,30 @@ class TushareFetcher:
             fields=",".join(BASIC_COLS)
         )
         return _select_columns_or_empty(df, BASIC_COLS)
+
+    def fetch_namechange(
+        self,
+        start_date: str,
+        end_date: str,
+        *,
+        limit: int = NAMECHANGE_PAGE_LIMIT,
+    ) -> pd.DataFrame:
+        """Fetch stock namechange records filtered by ann_date (start_date/end_date)."""
+        logger.debug(f"拉取股票更名历史(ann_date): {start_date}~{end_date}")
+        df = self._pro.namechange(
+            start_date=start_date,
+            end_date=end_date,
+            fields=",".join(NAMECHANGE_COLS),
+            limit=limit,
+            offset=0,
+        )
+        df = _select_columns_or_empty(df, NAMECHANGE_COLS)
+        if len(df) >= limit:
+            raise ValueError(
+                f"namechange response hit page limit ({len(df)} >= {limit}) "
+                f"for ann_date {start_date}~{end_date}; refusing potentially truncated data"
+            )
+        return df
 
     def fetch_daily_kline(self, trade_date: str) -> pd.DataFrame:
         logger.debug(f"拉取日线行情: {trade_date}")
