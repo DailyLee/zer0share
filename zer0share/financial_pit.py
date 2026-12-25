@@ -156,11 +156,12 @@ def _validate_pit_in_duckdb(conn: duckdb.DuckDBPyConnection, table_name: str = "
             SUM(CASE WHEN report_period IS NULL THEN 1 ELSE 0 END),
             SUM(CASE WHEN revision_seq IS NULL THEN 1 ELSE 0 END),
             SUM(CASE WHEN ann_date IS NULL THEN 1 ELSE 0 END),
-            SUM(CASE WHEN f_ann_date IS NULL THEN 1 ELSE 0 END)
+            SUM(CASE WHEN f_ann_date IS NULL THEN 1 ELSE 0 END),
+            SUM(CASE WHEN report_type IS NULL THEN 1 ELSE 0 END)
         FROM {table_name}
         """
     ).fetchone()
-    non_null_cols = ("ts_code", "item_code", "statement_type", "report_period", "revision_seq", "ann_date", "f_ann_date")
+    non_null_cols = ("ts_code", "item_code", "statement_type", "report_period", "revision_seq", "ann_date", "f_ann_date", "report_type")
     for col_name, null_cnt in zip(non_null_cols, null_checks):
         if null_cnt:
             raise ValueError(f"PIT non-null violation: {col_name} has {null_cnt} nulls")
@@ -177,6 +178,15 @@ def _validate_pit_in_duckdb(conn: duckdb.DuckDBPyConnection, table_name: str = "
     ).fetchall()
     if bad_stmts:
         raise ValueError(f"PIT invalid statement_type values: {[r[0] for r in bad_stmts]}")
+
+    bad_rts = conn.execute(
+        f"""
+        SELECT DISTINCT report_type FROM {table_name}
+        WHERE report_type NOT IN ('consolidated', 'parent')
+        """
+    ).fetchall()
+    if bad_rts:
+        raise ValueError(f"PIT invalid report_type values: {[r[0] for r in bad_rts]}")
 
     min_rev, lt_ann, lt_rp_f, lt_rp_a, early_avail, bad_wall_clock = conn.execute(
         f"""
@@ -253,7 +263,7 @@ def validate_financial_pit_table(table: pa.Table) -> None:
                 f"got {actual_field.type}, expected {expected_field.type}"
             )
 
-    for col_name in ("ts_code", "item_code", "statement_type", "report_period", "revision_seq", "ann_date", "f_ann_date"):
+    for col_name in ("ts_code", "item_code", "statement_type", "report_period", "revision_seq", "ann_date", "f_ann_date", "report_type"):
         null_count = table[col_name].null_count
         if null_count > 0:
             raise ValueError(f"PIT non-null violation: {col_name} has {null_count} nulls")
@@ -636,7 +646,8 @@ def build_financial_pit(
                     CAST(f_ann_date AS TIMESTAMP)
                     + INTERVAL {AVAILABLE_HOUR_UTC} HOURS
                     + INTERVAL {AVAILABLE_MINUTE_UTC} MINUTES
-                ) AT TIME ZONE 'UTC' AS available_at
+                ) AT TIME ZONE 'UTC' AS available_at,
+                CAST('consolidated' AS VARCHAR) AS report_type
             FROM deduped
             WHERE rn = 1
             ORDER BY ts_code ASC, statement_type ASC, report_period ASC, item_code ASC, revision_seq ASC
@@ -772,7 +783,7 @@ def build_financial_pit(
             """
             SELECT
                 ts_code, item_code, statement_type, report_period,
-                revision_seq, ann_date, f_ann_date, value, available_at
+                revision_seq, ann_date, f_ann_date, value, available_at, report_type
             FROM pit_with_meta
             """,
             out_path,

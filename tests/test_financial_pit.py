@@ -92,6 +92,7 @@ def test_build_financial_pit_repairs_dates_assigns_revisions_and_validates(tmp_p
         assert table.schema.field(field.name).type == field.type
 
     df = table.to_pandas()
+    assert (df["report_type"] == "consolidated").all()
     # Check restatement revision_seq & available_at in UTC (08:05:00Z)
     rev_rows = df[
         (df["ts_code"] == "000001.SZ")
@@ -157,6 +158,7 @@ def test_validate_rejects_early_available_at():
                 [dt.datetime(2025, 3, 15, 0, 5, 0, tzinfo=dt.timezone.utc)],
                 type=pa.timestamp("us", tz="UTC"),
             ),
+            "report_type": pa.array(["consolidated"], type=pa.string()),
         },
         schema=FINANCIAL_PIT_ARROW_SCHEMA,
     )

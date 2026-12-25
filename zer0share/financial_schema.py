@@ -475,6 +475,7 @@ FINANCIAL_PIT_ARROW_SCHEMA = pa.schema(
         pa.field("f_ann_date", pa.date32(), nullable=False),
         pa.field("value", pa.float64(), nullable=True),
         pa.field("available_at", pa.timestamp("us", tz="UTC"), nullable=True),
+        pa.field("report_type", pa.string(), nullable=False),
     ],
     metadata={b"schema_version": FINANCIAL_PIT_SCHEMA_VERSION.encode("utf-8")},
 )
